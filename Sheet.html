@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Automatic Balance Sheet Machine</title>
+  <style>
+    :root{--bg:#0f172a;--card:#0b1220;--accent:#06b6d4;--muted:#94a3b8;--glass: rgba(255,255,255,0.03)}
+    html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    body{background:linear-gradient(180deg,#071023 0%, #07183a 100%);color:#e6eef6;padding:24px}
+    .wrap{max-width:1100px;margin:0 auto}
+    header{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+    header h1{font-size:20px;margin:0}
+    .grid{display:grid;grid-template-columns:1fr 420px;gap:18px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:16px;border-radius:12px;box-shadow:0 6px 20px rgba(2,6,23,0.6)}
+    .small{font-size:13px;color:var(--muted)}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+    .btn{background:var(--accent);border:none;color:#04202a;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:600}
+    .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted)}
+    .list{max-height:280px;overflow:auto;margin-top:8px;border-radius:8px;padding:8px;background:var(--glass)}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:8px;text-align:left;font-size:14px}
+    tr.sep td{border-top:1px dashed rgba(255,255,255,0.04)}
+    .form-row{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+    .form-row input,.form-row select{flex:1;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit}
+    .tag{font-size:12px;padding:4px 6px;border-radius:6px;background:rgba(255,255,255,0.03);display:inline-block}
+    .right{text-align:right}
+    .bsheet{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .bs-card{background:linear-gradient(180deg, rgba(255,255,255,0.015), rgba(255,255,255,0.01));padding:12px;border-radius:10px}
+    .tot{font-weight:700;font-size:15px}
+    .preview{max-height:560px;overflow:auto}
+    .notice{font-size:13px;color:#9fb5c3}
+    footer{margin-top:14px;color:var(--muted);font-size:13px}
+    @media(max-width:980px){.grid{grid-template-columns:1fr} .card{margin-bottom:12px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div style="width:56px;height:56px;border-radius:12px;background:linear-gradient(90deg,var(--accent),#7c3aed);display:flex;align-items:center;justify-content:center;font-weight:800;color:#001417">ABS</div>
+      <div>
+        <h1>Automatic Balance Sheet Machine</h1>
+        <div class="small">Add items, apply common adjusting entries automatically and generate a complete balance sheet + P&L</div>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div>
+        <div class="card">
+          <div class="controls">
+            <button class="btn" id="addItemBtn">+ Add Item</button>
+            <button class="btn ghost" id="addRevenueBtn">+ Revenue</button>
+            <button class="btn ghost" id="addExpenseBtn">+ Expense</button>
+            <button class="btn" id="autoAdjustBtn">Apply Common Adjustments</button>
+            <button class="btn ghost" id="generateBtn">Generate Balance Sheet</button>
+          </div>
+
+          <div class="small">Create line items. For Assets/Liabilities/Equity, choose category and specify amount. For fixed assets, set "Depreciable" and rate.</div>
+
+          <div class="list" id="itemsList">
+            <!-- dynamic items -->
+          </div>
+
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h3 style="margin:0 0 8px 0">Adjusting Entries (manual)</h3>
+          <div class="small">Add manual adjusting entries that will change account balances before generating final statements.</div>
+          <div style="margin-top:10px">
+            <div class="form-row">
+              <select id="adjType">
+                <option value="outstanding_expense">Outstanding Expense (increase expense + liability)</option>
+                <option value="prepaid_expense">Prepaid Expense (expense → asset)</option>
+                <option value="accrued_income">Accrued Income (asset + revenue)</option>
+                <option value="income_advance">Income Received in Advance (liability)</option>
+                <option value="depreciation">Depreciation (on fixed asset)</option>
+              </select>
+              <input type="text" id="adjAccount" placeholder="Account name (e.g., Rent, Insurance)" />
+              <input type="number" id="adjAmount" placeholder="Amount" />
+              <button class="btn" id="addAdjBtn">Add</button>
+            </div>
+          </div>
+
+          <div id="adjustList" class="list"></div>
+        </div>
+
+      </div>
+
+      <div>
+        <div class="card">
+          <h3 style="margin-top:0">Preview & Output</h3>
+          <div class="notice">Use <span class="tag">Generate Balance Sheet</span> to compute final adjusted balances. You can export the result or print it.</div>
+
+          <div class="preview" id="outputArea" style="margin-top:12px">
+            <!-- generated preview -->
+            <div class="small">No output yet — add items and click <strong>Generate Balance Sheet</strong>.</div>
+          </div>
+
+          <div style="margin-top:12px;display:flex;gap:8px">
+            <button class="btn" id="exportCsv">Export CSV</button>
+            <button class="btn ghost" id="printBtn">Print</button>
+            <button class="btn ghost" id="resetBtn">Reset All</button>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h4 style="margin:0">Quick Tips</h4>
+          <ul class="small" style="margin-top:8px;padding-left:18px">
+            <li>Enter <strong>Revenues</strong> and <strong>Expenses</strong> so the machine can compute Net Profit → Owner's Equity.</li>
+            <li>Mark fixed assets as <em>Depreciable</em> with rate (e.g., 10 for 10%).</li>
+            <li>Use adjusting entries to record accruals/prepayments before generating final statements.</li>
+          </ul>
+        </div>
+
+      </div>
+    </div>
+
+    <footer>Built for learning & small-business demos. Not a replacement for certified accounting software.</footer>
+  </div>
+
+  <script>
+    // Data stores
+    const items = []; // {id,name,category,subtype,amount,depRate,depAccum}
+    const revenues = []; // {id,name,amount}
+    const expenses = []; // {id,name,amount}
+    const adjustments = []; // {id,type,account,amount,meta}
+
+    const $itemsList = document.getElementById('itemsList');
+    const $adjustList = document.getElementById('adjustList');
+    const $outputArea = document.getElementById('outputArea');
+
+    function uid(prefix='id'){return prefix+Math.random().toString(36).slice(2,9)}
+
+    function renderItems(){
+      $itemsList.innerHTML = '';
+      if(items.length===0 && revenues.length===0 && expenses.length===0){
+        $itemsList.innerHTML = '<div class="small">No items yet. Click "Add Item" or add Revenues/Expenses.</div>'
+        return;
+      }
+
+      const table = document.createElement('table');
+      const thead = document.createElement('thead');
+      thead.innerHTML = '<tr><th>Account</th><th>Category</th><th>Type</th><th class="right">Amount</th><th></th></tr>';
+      table.appendChild(thead);
+      const tbody = document.createElement('tbody');
+
+      function rowFor(it, isRev=false, isExp=false){
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${it.name}</td><td>${isRev? 'Revenue' : isExp? 'Expense' : it.category}</td><td>${isRev? ' — ': isExp? ' — ': (it.depreciable?('Fixed (dep '+it.depRate+'%)'):'Current')}</td><td class="right">${formatNumber(it.amount)}</td><td style="width:56px"><button class="btn ghost" data-id="${it.id}">Edit</button></td>`;
+        tr.querySelector('button').addEventListener('click',()=>editItem(it.id, isRev, isExp));
+        return tr;
+      }
+
+      items.forEach(i=>tbody.appendChild(rowFor(i)));
+      revenues.forEach(r=>tbody.appendChild(rowFor(r,true,false)));
+      expenses.forEach(e=>tbody.appendChild(rowFor(e,false,true)));
+
+      table.appendChild(tbody);
+      $itemsList.appendChild(table);
+    }
+
+    function renderAdjustments(){
+      $adjustList.innerHTML = '';
+      if(adjustments.length===0){ $adjustList.innerHTML = '<div class="small">No adjustments</div>'; return; }
+      const table = document.createElement('table');
+      const tbody = document.createElement('tbody');
+      adjustments.forEach(a=>{
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${a.type.replaceAll('_',' ')}</td><td>${a.account}</td><td class="right">${formatNumber(a.amount)}</td><td style="width:56px"><button class="btn ghost" data-id="${a.id}">Del</button></td>`;
+        tr.querySelector('button').addEventListener('click',()=>{ const idx=adjustments.findIndex(x=>x.id===a.id); if(idx>-1){adjustments.splice(idx,1); renderAdjustments();} });
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      $adjustList.appendChild(table);
+    }
+
+    // helpers
+    function formatNumber(v){ return Number(v).toLocaleString('en-IN', {maximumFractionDigits:2}); }
+    function parseNumber(v){ return v===''?0:parseFloat(v)||0 }
+
+    // add item modal (simple prompt flow)
+    document.getElementById('addItemBtn').addEventListener('click',()=>{
+      const name = prompt('Account name (e.g., Cash, Machinery)'); if(!name) return;
+      const category = prompt('Category (Asset / Liability / Equity)').trim().toLowerCase();
+      if(!['asset','liability','equity'].includes(category))return alert('Category must be Asset, Liability or Equity');
+      const subtype = prompt('Subtype (current/fixed). Type "fixed" for depreciable assets. Leave blank for current').trim().toLowerCase();
+      const amt = prompt('Amount'); const amount = parseNumber(amt);
+      const obj = {id:uid('itm_'), name, category:capitalize(category), amount, depreciable:false, depRate:0, depAccum:0 };
+      if(subtype==='fixed'){
+        const dr = prompt('Depreciable? enter rate in % (e.g., 10)')
+        obj.depreciable = true; obj.depRate = parseNumber(dr);
+      }
+      items.push(obj); renderItems();
+    });
+
+    document.getElementById('addRevenueBtn').addEventListener('click',()=>{
+      const name = prompt('Revenue name (e.g., Sales)'); if(!name) return;
+      const amt = prompt('Amount'); const amount = parseNumber(amt);
+      revenues.push({id:uid('rev_'), name, amount}); renderItems();
+    });
+
+    document.getElementById('addExpenseBtn').addEventListener('click',()=>{
+      const name = prompt('Expense name (e.g., Salary)'); if(!name) return;
+      const amt = prompt('Amount'); const amount = parseNumber(amt);
+      expenses.push({id:uid('exp_'), name, amount}); renderItems();
+    });
+
+    function editItem(id,isRev,isExp){
+      if(isRev){ const it = revenues.find(r=>r.id===id); if(!it) return; const n=prompt('Name',it.name); if(n) it.name=n; const a=prompt('Amount',it.amount); it.amount=parseNumber(a); renderItems(); return; }
+      if(isExp){ const it = expenses.find(r=>r.id===id); if(!it) return; const n=prompt('Name',it.name); if(n) it.name=n; const a=prompt('Amount',it.amount); it.amount=parseNumber(a); renderItems(); return; }
+      const it = items.find(x=>x.id===id); if(!it) return; const n=prompt('Name',it.name); if(n) it.name=n; const a=prompt('Amount',it.amount); it.amount=parseNumber(a); if(it.depreciable){ const dr=prompt('Dep rate %', it.depRate); it.depRate=parseNumber(dr); }
+      renderItems();
+    }
+
+    // Adjusting entries manual
+    document.getElementById('addAdjBtn').addEventListener('click',()=>{
+      const type = document.getElementById('adjType').value;
+      const account = document.getElementById('adjAccount').value.trim();
+      const amount = parseNumber(document.getElementById('adjAmount').value);
+      if(!account || amount<=0) return alert('Provide account name and positive amount');
+      adjustments.push({id:uid('adj_'), type, account, amount});
+      document.getElementById('adjAccount').value=''; document.getElementById('adjAmount').value='';
+      renderAdjustments();
+    });
+
+    // Common auto adjustments (examples)
+    document.getElementById('autoAdjustBtn').addEventListener('click',()=>{
+      // 1) Depreciate all depreciable fixed assets for this period
+      items.filter(i=>i.depreciable).forEach(i=>{
+        const amt = i.amount * (i.depRate/100);
+        adjustments.push({id:uid('adj_'), type:'depreciation', account:i.name, amount:round2(amt), meta:{targetId:i.id}});
+      });
+
+      // 2) Create sample outstanding expense if user wants (prompt)
+      const addOut = confirm('Do you want to add an outstanding expense example (e.g., outstanding rent)?');
+      if(addOut){ const acc = prompt('Account name for outstanding expense','Outstanding Rent'); const amt = parseNumber(prompt('Amount', '2000')); if(acc && amt>0) adjustments.push({id:uid('adj_'), type:'outstanding_expense', account:acc, amount:amt}); }
+
+      renderAdjustments(); alert('Common adjustments added (depreciation + any chosen outstanding expense). Review them in Adjusting Entries.')
+    });
+
+    // Generate final statements
+    document.getElementById('generateBtn').addEventListener('click',()=>{
+      const snapshot = computeAdjustedBalances();
+      renderOutput(snapshot);
+    });
+
+    function computeAdjustedBalances(){
+      // clone base balances
+      const assetMap = new Map(); const liabilityMap = new Map(); const equityMap = new Map();
+      // initialize from items
+      items.forEach(i=>{
+        if(i.category.toLowerCase()==='asset') assetMap.set(i.name, (assetMap.get(i.name)||0)+i.amount);
+        if(i.category.toLowerCase()==='liability') liabilityMap.set(i.name, (liabilityMap.get(i.name)||0)+i.amount);
+        if(i.category.toLowerCase()==='equity') equityMap.set(i.name, (equityMap.get(i.name)||0)+i.amount);
+      });
+      revenues.forEach(r=>{ equityMap.set('__pl_revenue__', (equityMap.get('__pl_revenue__')||0)+r.amount); });
+      expenses.forEach(e=>{ equityMap.set('__pl_expense__', (equityMap.get('__pl_expense__')||0)+e.amount); });
+
+      // apply adjustments
+      adjustments.forEach(adj=>{
+        switch(adj.type){
+          case 'depreciation': {
+            // reduce asset (accumulated depreciation concept) and record expense
+            const target = adj.meta && adj.meta.targetId ? items.find(x=>x.id===adj.meta.targetId) : null;
+            const amt = adj.amount;
+            // add accumulated depreciation as contra asset (we model as negative asset)
+            assetMap.set('Accumulated Depreciation ('+(adj.account||'')+')', (assetMap.get('Accumulated Depreciation ('+(adj.account||'')+')')||0)+amt);
+            // depreciation expense reduces equity via expense
+            equityMap.set('__pl_expense__', (equityMap.get('__pl_expense__')||0)+amt);
+            break; }
+          case 'outstanding_expense': {
+            // increase expense, increase liability
+            equityMap.set('__pl_expense__', (equityMap.get('__pl_expense__')||0)+adj.amount);
+            liabilityMap.set(adj.account, (liabilityMap.get(adj.account)||0)+adj.amount);
+            break; }
+          case 'prepaid_expense': {
+            // decrease expense, increase asset (prepaid)
+            equityMap.set('__pl_expense__', (equityMap.get('__pl_expense__')||0)-adj.amount);
+            assetMap.set(adj.account, (assetMap.get(adj.account)||0)+adj.amount);
+            break; }
+          case 'accrued_income': {
+            // increase asset and revenue
+            assetMap.set(adj.account, (assetMap.get(adj.account)||0)+adj.amount);
+            equityMap.set('__pl_revenue__', (equityMap.get('__pl_revenue__')||0)+adj.amount);
+            break; }
+          case 'income_advance': {
+            // increase liability (unearned revenue)
+            liabilityMap.set(adj.account, (liabilityMap.get(adj.account)||0)+adj.amount);
+            equityMap.set('__pl_revenue__', (equityMap.get('__pl_revenue__')||0)-adj.amount);
+            break; }
+          default: {
+            // generic: assume debit -> credit depends on type string
+            break;
+          }
+        }
+      });
+
+      // compute totals and P&L
+      const totalRevenue = Number(equityMap.get('__pl_revenue__')||0);
+      const totalExpense = Number(equityMap.get('__pl_expense__')||0);
+      const netProfit = round2(totalRevenue - totalExpense);
+      // move profit to owner's equity as Retained Earnings
+      equityMap.set('Net Profit (P&L)', netProfit);
+
+      // build arrays sorted
+      const assetsArr = [...assetMap.entries()].map(([k,v])=>({name:k,amount:round2(v)})).filter(x=>Math.abs(x.amount)>0.0001);
+      const liabilitiesArr = [...liabilityMap.entries()].map(([k,v])=>({name:k,amount:round2(v)})).filter(x=>Math.abs(x.amount)>0.0001);
+      const equityArr = [...equityMap.entries()].map(([k,v])=>({name:k,amount:round2(v)})).filter(x=>Math.abs(x.amount)>0.0001 && k!=='__pl_revenue__' && k!=='__pl_expense__');
+
+      const revList = (equityMap.get('__pl_revenue__')? [{name:'Total Revenue',amount:round2(equityMap.get('__pl_revenue__'))}]:[]);
+      const expList = (equityMap.get('__pl_expense__')? [{name:'Total Expense',amount:round2(equityMap.get('__pl_expense__'))}]:[]);
+
+      const totalAssets = round2(assetsArr.reduce((s,x)=>s+x.amount,0));
+      const totalLiabilities = round2(liabilitiesArr.reduce((s,x)=>s+x.amount,0));
+      const totalEquity = round2(equityArr.reduce((s,x)=>s+x.amount,0));
+
+      return {assetsArr,liabilitiesArr,equityArr,revList,expList,totalAssets,totalLiabilities,totalEquity,netProfit,totalRevenue:round2(totalRevenue),totalExpense:round2(totalExpense)};
+    }
+
+    function renderOutput(snap){
+      $outputArea.innerHTML = '';
+      const wrapper = document.createElement('div');
+      wrapper.className = 'bsheet';
+
+      const leftCard = document.createElement('div'); leftCard.className='bs-card';
+      leftCard.innerHTML = '<h3 style="margin-top:0">Balance Sheet</h3>';
+      const rightCard = document.createElement('div'); rightCard.className='bs-card';
+      rightCard.innerHTML = '<h3 style="margin-top:0">Profit & Loss</h3>';
+
+      // Balance sheet columns
+      const leftTable = document.createElement('div');
+      leftTable.innerHTML = '<strong>Assets</strong>';
+      const aTbl = document.createElement('table'); const aBody=document.createElement('tbody');
+      snap.assetsArr.forEach(a=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${a.name}</td><td class="right">${formatNumber(a.amount)}</td>`; aBody.appendChild(tr); });
+      const aTot = document.createElement('tr'); aTot.className='sep'; aTot.innerHTML=`<td class="tot">Total Assets</td><td class="right tot">${formatNumber(snap.totalAssets)}</td>`; aBody.appendChild(aTot);
+      aTbl.appendChild(aBody); leftTable.appendChild(aTbl);
+
+      const rightTop = document.createElement('div'); rightTop.innerHTML = '<strong>Liabilities</strong>';
+      const lTbl = document.createElement('table'); const lBody=document.createElement('tbody');
+      snap.liabilitiesArr.forEach(l=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${l.name}</td><td class="right">${formatNumber(l.amount)}</td>`; lBody.appendChild(tr); });
+      const lTot = document.createElement('tr'); lTot.className='sep'; lTot.innerHTML=`<td class="tot">Total Liabilities</td><td class="right tot">${formatNumber(snap.totalLiabilities)}</td>`; lBody.appendChild(lTot);
+      lTbl.appendChild(lBody); rightTop.appendChild(lTbl);
+
+      const rightBottom = document.createElement('div'); rightBottom.innerHTML = '<strong>Owner\'s Equity</strong>';
+      const eTbl = document.createElement('table'); const eBody=document.createElement('tbody');
+      snap.equityArr.forEach(e=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${e.name}</td><td class="right">${formatNumber(e.amount)}</td>`; eBody.appendChild(tr); });
+      const eTot = document.createElement('tr'); eTot.className='sep'; eTot.innerHTML=`<td class="tot">Total Equity</td><td class="right tot">${formatNumber(snap.totalEquity)}</td>`; eBody.appendChild(eTot);
+      eTbl.appendChild(eBody); rightBottom.appendChild(eTbl);
+
+      leftCard.appendChild(leftTable);
+      rightCard.appendChild(rightTop);
+      rightCard.appendChild(document.createElement('hr'));
+      rightCard.appendChild(rightBottom);
+
+      // P&L content
+      const pnlTbl = document.createElement('table'); const pnlBody=document.createElement('tbody');
+      if(snap.revList.length){ snap.revList.forEach(r=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${r.name}</td><td class="right">${formatNumber(r.amount)}</td>`; pnlBody.appendChild(tr); }); }
+      if(snap.expList.length){ snap.expList.forEach(e=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${e.name}</td><td class="right">${formatNumber(e.amount)}</td>`; pnlBody.appendChild(tr); }); }
+      const netTr = document.createElement('tr'); netTr.className='sep'; netTr.innerHTML=`<td class="tot">Net Profit / (Loss)</td><td class="right tot">${formatNumber(snap.netProfit)}</td>`; pnlBody.appendChild(netTr);
+      pnlTbl.appendChild(pnlBody);
+      rightCard.appendChild(pnlTbl);
+
+      // Place on page: left shows assets, right shows liabilities+equity
+      const container = document.createElement('div'); container.style.display='grid'; container.style.gridTemplateColumns='1fr 1fr'; container.style.gap='12px';
+      const assetsBox = document.createElement('div'); assetsBox.className='bs-card'; assetsBox.innerHTML='<strong>Assets</strong>'; assetsBox.appendChild(aTbl);
+      const liEqBox = document.createElement('div'); liEqBox.className='';
+      liEqBox.appendChild(rightTop); liEqBox.appendChild(rightBottom);
+      container.appendChild(assetsBox); container.appendChild(liEqBox);
+
+      // summary totals and check
+      const sumBox = document.createElement('div'); sumBox.style.marginTop='12px'; sumBox.className='small';
+      sumBox.innerHTML = `<div><strong>Total Assets:</strong> ${formatNumber(snap.totalAssets)}</div><div><strong>Total Liabilities + Equity:</strong> ${formatNumber(round2(snap.totalLiabilities + snap.totalEquity))}</div>`;
+      const balanced = Math.abs(round2(snap.totalAssets - (snap.totalLiabilities + snap.totalEquity))) < 0.01;
+      const note = document.createElement('div'); note.style.marginTop='8px'; note.className='small'; note.innerHTML = balanced? '<span style="color:#7ef4d3;font-weight:700">Balanced ✅</span>' : '<span style="color:#ffb4a2;font-weight:700">Not Balanced — review adjustments</span>';
+
+      $outputArea.appendChild(container);
+      $outputArea.appendChild(sumBox);
+      $outputArea.appendChild(note);
+
+      // store last snapshot for export
+      window.lastSnapshot = snap;
+    }
+
+    // helpers
+    function capitalize(s){ return s.charAt(0).toUpperCase()+s.slice(1) }
+    function round2(v){ return Math.round((v+Number.EPSILON)*100)/100 }
+
+    // export CSV
+    document.getElementById('exportCsv').addEventListener('click',()=>{
+      const snap = window.lastSnapshot; if(!snap) return alert('Generate first');
+      const lines = [];
+      lines.push(['Type','Account','Amount'].join(','));
+      snap.assetsArr.forEach(a=>lines.push(['Asset',`"${a.name}"`,a.amount].join(',')));
+      snap.liabilitiesArr.forEach(l=>lines.push(['Liability',`"${l.name}"`,l.amount].join(',')));
+      snap.equityArr.forEach(e=>lines.push(['Equity',`"${e.name}"`,e.amount].join(',')));
+      const blob = new Blob([lines.join('\n')], {type:'text/csv'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href=url; a.download='balance_sheet.csv'; a.click(); URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('printBtn').addEventListener('click',()=>{ window.print(); });
+    document.getElementById('resetBtn').addEventListener('click',()=>{ if(confirm('Reset all data?')){ items.length=0; revenues.length=0; expenses.length=0; adjustments.length=0; window.lastSnapshot=null; renderItems(); renderAdjustments(); $outputArea.innerHTML='<div class="small">Reset complete</div>' } });
+
+    // small utility to show initial sample data
+    (function seed(){ items.push({id:uid('itm_'),'name':'Cash','category':'Asset','amount':50000,depreciable:false,depRate:0,depAccum:0}); items.push({id:uid('itm_'),'name':'Machinery','category':'Asset','amount':150000,depreciable:true,depRate:10,depAccum:0}); items.push({id:uid('itm_'),'name':'Loan from Bank','category':'Liability','amount':80000,depreciable:false,depRate:0,depAccum:0}); items.push({id:uid('itm_'),'name':'Capital','category':'Equity','amount':120000,depreciable:false,depRate:0,depAccum:0}); revenues.push({id:uid('rev_'),name:'Sales',amount:90000}); expenses.push({id:uid('exp_'),name:'Salaries',amount:20000}); renderItems(); renderAdjustments(); })();
+  </script>
+</body>
+</html>
